@@ -67,6 +67,66 @@
             font-size: 18px;
             line-height: 1.5;
         }
+        .tts-box {
+            margin-top: 12px;
+            padding: 12px 15px;
+            background: white;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .tts-row {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        button.play-btn {
+            padding: 10px 18px;
+            font-size: 15px;
+            flex: 0 0 auto;
+        }
+        button.play-btn.playing {
+            background: #dc2626;
+        }
+        button.play-btn.playing:hover:not(:disabled) {
+            background: #b91c1c;
+        }
+        select.voice-select {
+            flex: 1;
+            padding: 10px 12px;
+            font-size: 14px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            background: white;
+            color: #333;
+            min-width: 0;
+        }
+        .tts-controls {
+            display: flex;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+        .tts-control {
+            flex: 1;
+            min-width: 140px;
+            font-size: 13px;
+            color: #555;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .tts-control-top {
+            display: flex;
+            justify-content: space-between;
+        }
+        input[type="range"] {
+            width: 100%;
+            accent-color: #4f46e5;
+            cursor: pointer;
+            margin: 0;
+        }
         .hint {
             margin-top: 10px;
             font-size: 13px;
@@ -83,10 +143,139 @@
         <button id="copyBtn" class="secondary" onclick="copyResult()">Копировать</button>
     </div>
     <div id="output">Здесь является подвешивание...</div>
+
+    <div class="tts-box">
+        <div class="tts-row">
+            <button id="playBtn" class="play-btn" onclick="toggleSpeech()">Play</button>
+            <select id="voiceSelect" class="voice-select" title="Голос">
+                <option value="">Загрузка голосов...</option>
+            </select>
+        </div>
+        <div class="tts-controls">
+            <label class="tts-control">
+                <span class="tts-control-top">
+                    <span>Темп</span>
+                    <span id="rateVal">1.0x</span>
+                </span>
+                <input id="rateRange" type="range" min="0.5" max="1.8" step="0.05" value="1" oninput="updateTtsLabels()">
+            </label>
+            <label class="tts-control">
+                <span class="tts-control-top">
+                    <span>Тембр</span>
+                    <span id="pitchVal">1.0</span>
+                </span>
+                <input id="pitchRange" type="range" min="0.5" max="1.8" step="0.05" value="1" oninput="updateTtsLabels()">
+            </label>
+            <label class="tts-control">
+                <span class="tts-control-top">
+                    <span>Громкость</span>
+                    <span id="volumeVal">100%</span>
+                </span>
+                <input id="volumeRange" type="range" min="0" max="1" step="0.05" value="1" oninput="updateTtsLabels()">
+            </label>
+        </div>
+    </div>
+
     <div class="hint">Переводит каждое слово по отдельности — без учёта контекста и идиом.</div>
 
     <script>
         const cache = {};
+        const PLACEHOLDER_TEXT = 'Здесь является подвешивание...';
+        let voices = [];
+        let isSpeaking = false;
+
+        function updateTtsLabels() {
+            const rate = parseFloat(document.getElementById('rateRange').value);
+            const pitch = parseFloat(document.getElementById('pitchRange').value);
+            const volume = parseFloat(document.getElementById('volumeRange').value);
+
+            document.getElementById('rateVal').textContent = `${rate.toFixed(2).replace(/\.?0+$/, '')}x`;
+            document.getElementById('pitchVal').textContent = pitch.toFixed(2);
+            document.getElementById('volumeVal').textContent = `${Math.round(volume * 100)}%`;
+        }
+
+        function loadVoices() {
+            const select = document.getElementById('voiceSelect');
+            if (!('speechSynthesis' in window)) {
+                select.innerHTML = '<option value="">Озвучка не поддерживается</option>';
+                document.getElementById('playBtn').disabled = true;
+                return;
+            }
+
+            voices = window.speechSynthesis.getVoices();
+            if (!voices.length) return;
+
+            const prevVal = select.value;
+            const sorted = [...voices].sort((a, b) => {
+                const aRu = a.lang.toLowerCase().startsWith('ru') ? 0 : 1;
+                const bRu = b.lang.toLowerCase().startsWith('ru') ? 0 : 1;
+                if (aRu !== bRu) return aRu - bRu;
+                return a.name.localeCompare(b.name);
+            });
+
+            select.innerHTML = '';
+            sorted.forEach((voice) => {
+                const idx = voices.indexOf(voice);
+                const opt = document.createElement('option');
+                opt.value = String(idx);
+                opt.textContent = `${voice.name} (${voice.lang})`;
+                select.appendChild(opt);
+            });
+
+            if (prevVal && voices[Number(prevVal)]) {
+                select.value = prevVal;
+            } else {
+                const ruIdx = voices.findIndex(v => v.lang.toLowerCase().startsWith('ru'));
+                if (ruIdx !== -1) select.value = String(ruIdx);
+            }
+        }
+
+        function setSpeakingState(speaking) {
+            isSpeaking = speaking;
+            const playBtn = document.getElementById('playBtn');
+            playBtn.textContent = speaking ? 'Стоп' : 'Play';
+            playBtn.classList.toggle('playing', speaking);
+        }
+
+        function stopSpeech() {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            setSpeakingState(false);
+        }
+
+        function toggleSpeech() {
+            if (!('speechSynthesis' in window)) return;
+
+            if (isSpeaking || window.speechSynthesis.speaking) {
+                stopSpeech();
+                return;
+            }
+
+            const text = document.getElementById('output').textContent.trim();
+            if (!text || text === PLACEHOLDER_TEXT) return;
+
+            window.speechSynthesis.cancel();
+
+            const utter = new SpeechSynthesisUtterance(text);
+            const selectedIdx = Number(document.getElementById('voiceSelect').value);
+            if (!Number.isNaN(selectedIdx) && voices[selectedIdx]) {
+                utter.voice = voices[selectedIdx];
+                utter.lang = voices[selectedIdx].lang;
+            } else {
+                utter.lang = 'ru-RU';
+            }
+
+            utter.rate = parseFloat(document.getElementById('rateRange').value);
+            utter.pitch = parseFloat(document.getElementById('pitchRange').value);
+            utter.volume = parseFloat(document.getElementById('volumeRange').value);
+
+            utter.onstart = () => setSpeakingState(true);
+            utter.onend = () => setSpeakingState(false);
+            utter.onerror = () => setSpeakingState(false);
+
+            window.speechSynthesis.speak(utter);
+        }
 
         async function translateWord(word) {
             const lower = word.toLowerCase();
@@ -112,6 +301,8 @@
         }
 
         async function brokenTranslate() {
+            stopSpeech();
+
             const text = document.getElementById('input').value;
             const output = document.getElementById('output');
             const btn = document.getElementById('btn');
@@ -160,7 +351,7 @@
 
         async function copyResult() {
             const output = document.getElementById('output').textContent;
-            if (!output || output === 'Здесь является подвешивание...') return;
+            if (!output || output === PLACEHOLDER_TEXT) return;
 
             try {
                 await navigator.clipboard.writeText(output);
@@ -172,6 +363,13 @@
                 console.error('Не удалось скопировать:', e);
             }
         }
+
+        updateTtsLabels();
+        loadVoices();
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.onvoiceschanged = loadVoices;
+        }
+        window.addEventListener('beforeunload', stopSpeech);
     </script>
 </body>
 </html>
