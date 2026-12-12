@@ -13,6 +13,9 @@
             background: #f4f4f9;
             color: #333;
         }
+        h2 {
+            margin-bottom: 16px;
+        }
         textarea {
             width: 100%;
             height: 120px;
@@ -22,6 +25,11 @@
             border-radius: 8px;
             box-sizing: border-box;
             margin-bottom: 15px;
+            resize: vertical;
+        }
+        .actions {
+            display: flex;
+            gap: 10px;
         }
         button {
             background: #4f46e5;
@@ -31,9 +39,23 @@
             font-size: 16px;
             border-radius: 8px;
             cursor: pointer;
-            width: 100%;
+            flex: 1;
         }
-        button:disabled { background: #9ca3af; }
+        button:hover:not(:disabled) {
+            background: #4338ca;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        button.secondary {
+            background: #e5e7eb;
+            color: #111827;
+            flex: 0 0 auto;
+        }
+        button.secondary:hover:not(:disabled) {
+            background: #d1d5db;
+        }
         #output {
             margin-top: 20px;
             padding: 15px;
@@ -43,15 +65,25 @@
             border: 1px solid #e5e7eb;
             white-space: pre-wrap;
             font-size: 18px;
+            line-height: 1.5;
+        }
+        .hint {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #6b7280;
         }
     </style>
 </head>
 <body>
 
-    <h2>🤪 Ломаный переводчик (EN → RU)</h2>
-    <textarea id="input" placeholder="Введите английский текст..."></textarea>
-    <button id="btn" onclick="brokenTranslate()">Сломать перевод</button>
-    <div id="output">Здесь появится шедевр...</div>
+    <h2>Ломаться перевод (EN → RU)</h2>
+    <textarea id="input" placeholder="Введите английский текст, например: I am going to make a long story short..."></textarea>
+    <div class="actions">
+        <button id="btn" onclick="brokenTranslate()">Сломать перевод</button>
+        <button id="copyBtn" class="secondary" onclick="copyResult()">Копировать</button>
+    </div>
+    <div id="output">Здесь является подвешивание...</div>
+    <div class="hint">Переводит каждое слово по отдельности — без учёта контекста и идиом.</div>
 
     <script>
         const cache = {};
@@ -60,13 +92,21 @@
             const lower = word.toLowerCase();
             if (cache[lower]) return cache[lower];
 
-            // Полный рабочий URL неофициального API Google Translate
-            const url = `https://googleapis.com{encodeURIComponent(lower)}`;
+            const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=${encodeURIComponent(lower)}`;
             const res = await fetch(url);
-            if (!res.ok) throw new Error('Ошибка сети');
-            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
 
-            const translated = data[0][0][0];
+            const data = await res.json();
+            const translated = Array.isArray(data?.[0])
+                ? data[0].map(chunk => chunk?.[0] || '').join('').trim()
+                : '';
+
+            if (!translated) {
+                return word;
+            }
+
             cache[lower] = translated;
             return translated;
         }
@@ -82,18 +122,26 @@
             btn.textContent = 'Ломаем слова...';
             output.textContent = '';
 
-            const tokens = text.split(/([a-zA-Z']+)/);
+            // Разделяем текст на слова (включая апострофы/дефисы внутри слов) и разделители/знаки препинания
+            const tokens = text.split(/([A-Za-z]+(?:['’\-][A-Za-z]+)*)/g);
             const result = [];
 
             for (const token of tokens) {
-                if (/^[a-zA-Z']+$/.test(token)) {
+                if (!token) continue;
+
+                if (/^[A-Za-z]+(?:['’\-][A-Za-z]+)*$/.test(token)) {
                     try {
                         await new Promise(r => setTimeout(r, 120));
                         let ruWord = await translateWord(token);
 
-                        if (token[0] === token[0].toUpperCase()) {
+                        if (token[0] === token[0].toUpperCase() && token[0] !== token[0].toLowerCase()) {
                             ruWord = ruWord.charAt(0).toUpperCase() + ruWord.slice(1);
                         }
+
+                        if (token === token.toUpperCase() && token.length > 1) {
+                            ruWord = ruWord.toUpperCase();
+                        }
+
                         result.push(ruWord);
                     } catch (e) {
                         console.error('Ошибка перевода слова:', token, e);
@@ -102,11 +150,27 @@
                 } else {
                     result.push(token);
                 }
+
                 output.textContent = result.join('');
             }
 
             btn.disabled = false;
             btn.textContent = 'Сломать перевод';
+        }
+
+        async function copyResult() {
+            const output = document.getElementById('output').textContent;
+            if (!output || output === 'Здесь является подвешивание...') return;
+
+            try {
+                await navigator.clipboard.writeText(output);
+                const copyBtn = document.getElementById('copyBtn');
+                const prev = copyBtn.textContent;
+                copyBtn.textContent = 'Скопированный';
+                setTimeout(() => { copyBtn.textContent = prev; }, 1200);
+            } catch (e) {
+                console.error('Не удалось скопировать:', e);
+            }
         }
     </script>
 </body>
