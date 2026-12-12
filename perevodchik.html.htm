@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ломаный переводчик (EN → RU)</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 600px;
+            margin: 40px auto;
+            padding: 0 20px;
+            background: #f4f4f9;
+            color: #333;
+        }
+        textarea {
+            width: 100%;
+            height: 120px;
+            padding: 12px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            margin-bottom: 15px;
+        }
+        button {
+            background: #4f46e5;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+        }
+        button:disabled { background: #9ca3af; }
+        #output {
+            margin-top: 20px;
+            padding: 15px;
+            background: white;
+            border-radius: 8px;
+            min-height: 80px;
+            border: 1px solid #e5e7eb;
+            white-space: pre-wrap;
+            font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>🤪 Ломаный переводчик (EN → RU)</h2>
+    <textarea id="input" placeholder="Введите английский текст..."></textarea>
+    <button id="btn" onclick="brokenTranslate()">Сломать перевод</button>
+    <div id="output">Здесь появится шедевр...</div>
+
+    <script>
+        const cache = {};
+
+        async function translateWord(word) {
+            const lower = word.toLowerCase();
+            if (cache[lower]) return cache[lower];
+
+            // Полный рабочий URL неофициального API Google Translate
+            const url = `https://googleapis.com{encodeURIComponent(lower)}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('Ошибка сети');
+            const data = await res.json();
+
+            const translated = data[0][0][0];
+            cache[lower] = translated;
+            return translated;
+        }
+
+        async function brokenTranslate() {
+            const text = document.getElementById('input').value;
+            const output = document.getElementById('output');
+            const btn = document.getElementById('btn');
+
+            if (!text.trim()) return;
+
+            btn.disabled = true;
+            btn.textContent = 'Ломаем слова...';
+            output.textContent = '';
+
+            const tokens = text.split(/([a-zA-Z']+)/);
+            const result = [];
+
+            for (const token of tokens) {
+                if (/^[a-zA-Z']+$/.test(token)) {
+                    try {
+                        await new Promise(r => setTimeout(r, 120));
+                        let ruWord = await translateWord(token);
+
+                        if (token[0] === token[0].toUpperCase()) {
+                            ruWord = ruWord.charAt(0).toUpperCase() + ruWord.slice(1);
+                        }
+                        result.push(ruWord);
+                    } catch (e) {
+                        console.error('Ошибка перевода слова:', token, e);
+                        result.push(token);
+                    }
+                } else {
+                    result.push(token);
+                }
+                output.textContent = result.join('');
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Сломать перевод';
+        }
+    </script>
+</body>
+</html>
